@@ -71,16 +71,6 @@ fail:
 	return NULL;
 }
 
-__shr_public void libnvme_topology_lock(struct libnvme_global_ctx *ctx)
-{
-	pthread_mutex_lock(&ctx->topology_lock);
-}
-
-__shr_public void libnvme_topology_unlock(struct libnvme_global_ctx *ctx)
-{
-	pthread_mutex_unlock(&ctx->topology_lock);
-}
-
 void __libnvme_global_ctx_ref(struct libnvme_global_ctx *ctx)
 {
 	atomic_fetch_add(&ctx->refcount, 1);

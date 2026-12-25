@@ -452,6 +452,31 @@ assert 'unref host=' in after_drop, after_drop
 assert '<gc>' in after_drop, after_drop
 ''')
 
+    def test_hosts_can_be_called_repeatedly(self):
+        # Used to break the SWIG type data after a few calls.
+        nqn = ('nqn.2014-08.org.nvmexpress:uuid:'
+               '11111111-2222-3333-4444-555555555555')
+        ctx = nvme.GlobalCtx()
+        keep = nvme.Host(ctx, hostnqn=nqn)
+        for _ in range(20):
+            for h in ctx.hosts():
+                self.assertEqual(h.hostnqn, keep.hostnqn)
+
+    def test_refresh_while_iterating_hosts_terminates(self):
+        # A detached host must end the loop, not repeat forever.
+        nqn = ('nqn.2014-08.org.nvmexpress:uuid:'
+               '11111111-2222-3333-4444-555555555555')
+        ctx = nvme.GlobalCtx()
+        keep = nvme.Host(ctx, hostnqn=nqn)
+        count = 0
+        for _ in ctx.hosts():
+            count += 1
+            if count > 5:
+                break
+            ctx.refresh_topology()
+        self.assertEqual(count, 1)
+        self.assertEqual(keep.hostnqn, nqn)
+
 
 class TestHelperFunctions(unittest.TestCase):
     """Module-level helper functions exposed by the bindings."""

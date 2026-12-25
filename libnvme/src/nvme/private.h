@@ -521,6 +521,16 @@ int libnvme_set_attr(const char *dir, const char *attr, const char *value);
 void __libnvme_global_ctx_ref(struct libnvme_global_ctx *ctx);
 void __libnvme_global_ctx_unref(struct libnvme_global_ctx *ctx);
 
+static inline void libnvme_topology_lock(struct libnvme_global_ctx *ctx)
+{
+	pthread_mutex_lock(&ctx->topology_lock);
+}
+
+static inline void libnvme_topology_unlock(struct libnvme_global_ctx *ctx)
+{
+	pthread_mutex_unlock(&ctx->topology_lock);
+}
+
 /* RAII-style guard for ctx->topology_lock: libnvme_topology_guard(ctx)
  * locks @ctx and declares a variable that unlocks it on every exit
  * from the enclosing scope (return, break, goto), so an error path

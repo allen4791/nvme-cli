@@ -88,9 +88,8 @@ struct libnvme_global_ctx *libnvme_host_get_global_ctx(struct libnvme_host *h);
  *
  * The returned host is borrowed from @ctx. To keep it past this call,
  * take a reference with libnvme_host_ref(). When sharing @ctx between
- * threads, hold libnvme_topology_lock() across this call and that
- * libnvme_host_ref(): a borrowed pointer alone does not stop another
- * thread from detaching and freeing it right after this returns.
+ * threads, the caller must keep other threads from freeing the host or
+ * refreshing @ctx between this call and that libnvme_host_ref().
  *
  * Return: 0 on success, negative error code otherwise.
  */
