@@ -10,6 +10,7 @@
 
 #include <shared/assert-util.h>
 #include <pthread.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -475,6 +476,59 @@ static bool test_host_ref_survives_refresh_topology(void)
 }
 
 /**
+ * test_next_host_after_detach - a detached host is linked to itself, so
+ * libnvme_next_host() must end the iteration, not return it forever.
+ */
+static bool test_next_host_after_detach(void)
+{
+	struct libnvme_global_ctx *ctx;
+	struct libnvme_host *h;
+	bool pass = true;
+
+	printf("test_next_host_after_detach:\n");
+
+	ctx = libnvme_create_global_ctx();
+	shr_assert(ctx);
+
+	libnvme_set_logging_file(ctx, stdout);
+	libnvme_set_logging_level(ctx, LIBNVME_LOG_ERR, false, false);
+
+	shr_assert(!libnvme_get_host(ctx, HOSTNQN_1, HOSTID_1, &h));
+	shr_assert(h);
+
+	libnvme_host_ref(h);
+	libnvme_refresh_topology(ctx);
+
+	if (libnvme_next_host(ctx, h)) {
+		printf(" - next of a detached host is not NULL [FAIL]\n");
+		pass = false;
+	} else {
+		printf(" - next of a detached host is NULL [PASS]\n");
+	}
+
+	libnvme_host_unref(h);
+	libnvme_free_global_ctx(ctx);
+	return pass;
+}
+
+static bool test_refresh_topology_null_ctx(void)
+{
+	int ret;
+
+	printf("test_refresh_topology_null_ctx:\n");
+
+	ret = libnvme_refresh_topology(NULL);
+	if (ret != -EINVAL) {
+		printf(" - NULL ctx returned %d, want %d [FAIL]\n",
+		       ret, -EINVAL);
+		return false;
+	}
+
+	printf(" - NULL ctx returned -EINVAL [PASS]\n");
+	return true;
+}
+
+/**
  * test_host_survives_ctx_teardown - tearing down the ctx while a host
  * is still ref'd must detach the host, not silently skip the
  * teardown. A detached host survives -- libnvme_host_get_global_ctx()
@@ -850,6 +904,8 @@ int main(int argc, char *argv[])
 	pass &= test_subsystem_iteration();
 	pass &= test_host_ref_unref();
 	pass &= test_host_ref_survives_refresh_topology();
+	pass &= test_next_host_after_detach();
+	pass &= test_refresh_topology_null_ctx();
 	pass &= test_host_survives_ctx_teardown();
 	pass &= test_double_free_host_does_not_steal_a_ref();
 	pass &= test_host_ref_debug_log_disabled_by_default();

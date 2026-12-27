@@ -62,7 +62,8 @@ struct libnvme_host *libnvme_first_host(struct libnvme_global_ctx *ctx);
  * @ctx:	struct libnvme_global_ctx object
  * @h:	Previous &struct libnvme_host iterator
  *
- * Return: Next &struct libnvme_host object in an iterator
+ * Return: Next &struct libnvme_host object in an iterator, or NULL at the
+ * end or if @h is no longer in the tree
  */
 struct libnvme_host *libnvme_next_host(struct libnvme_global_ctx *ctx,
 		struct libnvme_host *h);

@@ -196,7 +196,11 @@ __shr_public struct libnvme_host *libnvme_first_host(
 __shr_public struct libnvme_host *libnvme_next_host(
 		struct libnvme_global_ctx *ctx, struct libnvme_host *h)
 {
-	return h ? list_next(&ctx->hosts, h, entry) : NULL;
+	/* A detached host is linked to itself: list_next() would return it. */
+	if (!h || !h->attached)
+		return NULL;
+
+	return list_next(&ctx->hosts, h, entry);
 }
 
 __shr_public struct libnvme_global_ctx *libnvme_host_get_global_ctx(
@@ -219,6 +223,9 @@ __shr_public struct libnvme_subsystem *libnvme_next_subsystem(struct libnvme_hos
 __shr_public int libnvme_refresh_topology(struct libnvme_global_ctx *ctx)
 {
 	struct libnvme_host *h, *_h;
+
+	if (!ctx)
+		return -EINVAL;
 
 	libnvme_topology_guard(ctx);
 

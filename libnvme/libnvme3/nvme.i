@@ -1549,15 +1549,11 @@ static struct libnvme_host *_hosts_next(struct libnvme_global_ctx *ctx,
 					struct libnvme_host *prev,
 					const char *file, int line)
 {
-	struct libnvme_host *h = NULL;
+	struct libnvme_host *h;
 
 	libnvme_topology_guard(ctx);
 
-	/* A detached host is linked to itself, so next would return it again. */
-	if (!prev)
-		h = libnvme_first_host(ctx);
-	else if (libnvme_host_get_global_ctx(prev))
-		h = libnvme_next_host(ctx, prev);
+	h = prev ? libnvme_next_host(ctx, prev) : libnvme_first_host(ctx);
 	if (h)
 		libnvme_host_ref_at(h, file, line);
 
@@ -1651,10 +1647,13 @@ static struct libnvme_host *_hosts_next(struct libnvme_global_ctx *ctx,
 	%feature("autodoc", "Discard the device tree and scan the NVMe "
 		"topology again.\n"
 		"\n"
-		"Destructive: every host, subsystem, controller and namespace "
-		"is freed before the scan, so any object the caller still "
-		"holds becomes invalid. Use it to drop devices that have gone "
-		"away; use scan_topology() to pick up new ones.") refresh_topology;
+		"Destructive: the whole tree is dropped before the scan. A "
+		"subsystem, controller or namespace the caller still holds "
+		"becomes invalid, unless its Host is also held. A held Host "
+		"stays valid, but is no longer part of the tree: connecting "
+		"through it fails, and a hosts() loop in progress ends. Use "
+		"it to drop devices that have gone away; use scan_topology() "
+		"to pick up new ones.") refresh_topology;
 	void refresh_topology() {
 		libnvme_refresh_topology($self);
 	}
