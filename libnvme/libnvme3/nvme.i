@@ -1144,8 +1144,7 @@ PyObject *exclusion_match(struct libnvme_global_ctx *ctx,
 import os
 import sys
 
-# Matches tree.c's getenv() check. Read once so hosts() and Host()
-# only call sys._getframe() when it's actually on.
+# Must match __libnvme_ref_debug_init() in tree.c.
 _REF_DEBUG = os.environ.get('LIBNVME_REF_DEBUG', '') not in ('', '0')
 
 from libnvme3._exceptions import (
@@ -1540,7 +1539,8 @@ struct libnvme_ns *libnvme_subsystem_next_ns(struct libnvme_subsystem *s, struct
 struct libnvme_ns *libnvme_ctrl_first_ns(struct libnvme_ctrl *c);
 struct libnvme_ns *libnvme_ctrl_next_ns(struct libnvme_ctrl *c, struct libnvme_ns *n);
 
-/* %newobject rather than setting thisown in Python: SWIG only balances its
+/*
+ * %newobject rather than setting thisown in Python: SWIG only balances its
  * own refcount for proxies that own their pointer from creation.
  */
 %newobject _hosts_next;

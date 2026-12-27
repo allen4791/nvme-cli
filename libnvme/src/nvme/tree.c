@@ -120,11 +120,16 @@ static void libnvme_filter_tree(struct libnvme_global_ctx *ctx,
 	}
 }
 
-static int libnvme_scan_topology_locked(struct libnvme_global_ctx *ctx,
+__shr_public int libnvme_scan_topology(struct libnvme_global_ctx *ctx,
 		libnvme_scan_filter_t f, void *f_args)
 {
 	__cleanup_dirents struct dirents subsys = {}, ctrls = {};
 	int i, ret;
+
+	if (!ctx)
+		return 0;
+
+	libnvme_topology_guard(ctx);
 
 	ctrls.num = libnvme_scan_ctrls(ctx, &ctrls.ents);
 	if (ctrls.num < 0) {
@@ -169,17 +174,6 @@ static int libnvme_scan_topology_locked(struct libnvme_global_ctx *ctx,
 	libnvme_filter_tree(ctx, f, f_args);
 
 	return 0;
-}
-
-__shr_public int libnvme_scan_topology(struct libnvme_global_ctx *ctx,
-		libnvme_scan_filter_t f, void *f_args)
-{
-	if (!ctx)
-		return 0;
-
-	libnvme_topology_guard(ctx);
-
-	return libnvme_scan_topology_locked(ctx, f, f_args);
 }
 
 __shr_public void libnvme_skip_namespaces(struct libnvme_global_ctx *ctx)
@@ -451,13 +445,7 @@ void __libnvme_free_host(struct libnvme_host *h)
 	__libnvme_global_ctx_unref(ctx);
 }
 
-/* Unlink @h from its ctx. After this, @h is still valid memory for as
- * long as a reference remains -- it holds its own reference on ctx
- * (see libnvme_create_host()), so ctx can't be freed out from under
- * it -- but @h is no longer reachable from the ctx, and @ctx is no
- * longer reachable from @h: use libnvme_host_get_global_ctx() rather
- * than reading h->ctx directly, since it returns NULL once detached.
- */
+/* Unlink @h from its ctx. @h stays valid while a reference remains. */
 void __libnvme_detach_host(struct libnvme_host *h)
 {
 	list_del_init(&h->entry);
@@ -467,9 +455,9 @@ void __libnvme_detach_host(struct libnvme_host *h)
 static pthread_once_t ref_debug_once = PTHREAD_ONCE_INIT;
 static bool ref_debug_enabled;
 
-/* getenv() is read once, here, instead of on every ref/unref: it's not
- * safe to call concurrently with setenv(), and Python assigning to
- * os.environ does exactly that.
+/*
+ * Read once and not on every ref/unref: getenv() is not safe while another
+ * thread calls setenv(), and Python does so on a write to os.environ.
  */
 static void __libnvme_ref_debug_init(void)
 {
@@ -516,7 +504,6 @@ __shr_public void libnvme_host_release_fds(struct libnvme_host *h)
 		libnvme_subsystem_release_fds(s);
 }
 
-/* Stub for SWIG */
 __shr_public void libnvme_free_host(struct libnvme_host *h)
 {
 	struct libnvme_global_ctx *ctx;
@@ -524,30 +511,21 @@ __shr_public void libnvme_free_host(struct libnvme_host *h)
 	if (!h)
 		return;
 
-	/* h->ctx is set once at creation and never changed afterward, so
-	 * it's safe to read before taking the lock.
-	 */
+	/* Never changes after the creation, so it needs no lock. */
 	ctx = h->ctx;
 	{
 		libnvme_topology_guard(ctx);
 
-		/* h->attached is only ever false once the tree's reference
-		 * is already gone (see __libnvme_detach_host()). Without
-		 * this check, calling this twice on the same host unrefs it
-		 * an extra time -- stealing a decrement that belongs to
-		 * whoever still holds a real reference, and freeing the host
-		 * out from under them.
+		/*
+		 * The tree's reference is already gone. Another unref would
+		 * drop the reference of somebody else.
 		 */
 		if (!h->attached)
 			return;
 
 		__libnvme_detach_host(h);
-
-		/* The guard's unlock must happen before libnvme_host_unref()
-		 * below: if this is the host's last reference, that call
-		 * frees @ctx too, which destroys topology_lock.
-		 */
 	}
+	/* May free @ctx, so the lock must be released by now. */
 	libnvme_host_unref(h);
 }
 
@@ -560,6 +538,11 @@ int libnvme_create_host(struct libnvme_global_ctx *ctx,
 
 	if (!hostnqn)
 		return -EINVAL;
+
+	libnvme_topology_guard(ctx);
+
+	if (ctx->destroying)
+		return -ENODEV;
 
 	hnqn = strdup(hostnqn);
 	if (hostid)
@@ -586,15 +569,6 @@ int libnvme_create_host(struct libnvme_global_ctx *ctx,
 	list_head_init(&h->subsystems);
 	list_node_init(&h->entry);
 	h->ctx = ctx;
-
-	libnvme_topology_guard(ctx);
-
-	if (ctx->destroying) {
-		free(h->hostnqn);
-		free(h->hostid);
-		free(h);
-		return -ENODEV;
-	}
 	h->attached = true;
 	__libnvme_global_ctx_ref(ctx);
 	list_add_tail(&ctx->hosts, &h->entry);
@@ -643,16 +617,18 @@ __shr_public int libnvme_get_host(
 	libnvme_topology_guard(ctx);
 
 	h = libnvme_lookup_host(ctx, hostnqn, hostid);
-	if (!h) {
-		err = libnvme_create_host(ctx, hostnqn, hostid, &h);
-		if (err) {
-			libnvme_msg(ctx, LIBNVME_LOG_ERR,
-				"Failed to create host '%s'\n",
-				hostnqn ? hostnqn : "<unset>");
-			return err;
-		}
+	if (h)
+		goto found;
+
+	err = libnvme_create_host(ctx, hostnqn, hostid, &h);
+	if (err) {
+		libnvme_msg(ctx, LIBNVME_LOG_ERR,
+			"Failed to create host '%s'\n",
+			hostnqn ? hostnqn : "<unset>");
+		return err;
 	}
 
+found:
 	*host = h;
 	return 0;
 }

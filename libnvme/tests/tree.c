@@ -436,10 +436,8 @@ static bool test_host_ref_unref(void)
 }
 
 /**
- * test_host_ref_survives_refresh_topology - a host with an outstanding
- * ref must not be freed by libnvme_refresh_topology()'s unconditional
- * free-every-host pass; it should only drop back to its pre-refresh
- * refcount (the reference taken here is released, not the tree's own).
+ * test_host_ref_survives_refresh_topology - libnvme_refresh_topology()
+ * must only drop the tree's own reference. The one taken here remains.
  */
 static bool test_host_ref_survives_refresh_topology(void)
 {
@@ -529,12 +527,8 @@ static bool test_refresh_topology_null_ctx(void)
 }
 
 /**
- * test_host_survives_ctx_teardown - tearing down the ctx while a host
- * is still ref'd must detach the host, not silently skip the
- * teardown. A detached host survives -- libnvme_host_get_global_ctx()
- * reports it as detached, but ctx itself stays alive, held by the
- * host's own reference on it -- and its last unref must still free it
- * cleanly, and release that last ctx reference too.
+ * test_host_survives_ctx_teardown - freeing the ctx must detach a host
+ * that is still referenced. The last unref then frees both.
  */
 static bool test_host_survives_ctx_teardown(void)
 {
@@ -572,11 +566,8 @@ static bool test_host_survives_ctx_teardown(void)
 }
 
 /**
- * test_double_free_host_does_not_steal_a_ref - calling
- * libnvme_free_host() twice on the same host must not unref it
- * twice. The first call releases the tree's own reference; a second
- * call must be a no-op, not steal the decrement that belongs to
- * whoever still holds a real reference.
+ * test_double_free_host_does_not_steal_a_ref - a second
+ * libnvme_free_host() on the same host must do nothing.
  */
 static bool test_double_free_host_does_not_steal_a_ref(void)
 {
@@ -671,10 +662,8 @@ static bool test_host_ref_debug_log_disabled_by_default(void)
  * test_host_ref_debug_log_enabled - with LIBNVME_REF_DEBUG set,
  * libnvme_host_ref() logs call site and refcount to stderr.
  *
- * The env var is only read once per process (see
- * __libnvme_ref_debug_log() in tree.c), so this can't share a process
- * with the tests above. meson runs this binary a second time, with the
- * var set and --ref-debug, to run only this test.
+ * The variable is read once per process, so meson runs this test on its
+ * own, with --ref-debug.
  */
 static bool test_host_ref_debug_log_enabled(void)
 {
@@ -725,10 +714,6 @@ static bool test_host_ref_debug_log_enabled(void)
 	return pass;
 }
 
-/* Reliably reproduces the race without being tuned to this machine's
- * core count: pre-atomic this segfaults every run; post-atomic it's
- * clean every run.
- */
 #define STRESS_THREAD_COUNT 8
 #define STRESS_ITERATIONS   50000
 
@@ -746,11 +731,8 @@ static void *ref_unref_thread(void *arg)
 }
 
 /**
- * test_host_ref_unref_is_thread_safe - concurrent libnvme_host_ref()/
- * libnvme_host_unref() calls from multiple threads must not corrupt
- * h->refcount via lost updates. Each thread does an equal number of
- * ref/unref pairs, so the net effect on the shared baseline must be
- * zero: refcount must be back to 1 once every thread has joined.
+ * test_host_ref_unref_is_thread_safe - no ref or unref may get lost when
+ * several threads use the same host.
  */
 static bool test_host_ref_unref_is_thread_safe(void)
 {
@@ -838,12 +820,8 @@ static void *churn_thread(void *arg)
 }
 
 /**
- * test_lookup_ref_races_with_free - a lookup+ref must not race with
- * another thread detaching and freeing the same host (reported in
- * review: lookup could return a host whose count another thread had
- * just dropped to zero). Both sides hold topology_lock, so a lookup
- * always sees either the live host or a freshly recreated one --
- * never a stale pointer.
+ * test_lookup_ref_races_with_free - a lookup and ref under topology_lock
+ * must never get a host that another thread is freeing.
  */
 static bool test_lookup_ref_races_with_free(void)
 {

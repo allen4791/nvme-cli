@@ -15,11 +15,8 @@ import unittest
 from libnvme3 import nvme
 
 
-# LIBNVME_REF_DEBUG is read once per process (see __libnvme_ref_debug_log()
-# in tree.c): some earlier test in this process has already forced that
-# read with the var unset, so setting os.environ later is too late. Each
-# check below runs as its own script in a fresh child process instead,
-# with the var set in its environment before the interpreter even starts.
+# LIBNVME_REF_DEBUG is read once per process, and an earlier test may have
+# caused that already. So these checks run in a child process.
 _CHILD_PREAMBLE = '''
 import gc
 import os

@@ -417,11 +417,10 @@ struct libnvme_host {  // !generate-accessors:read=generated,write=none !generat
 	struct list_node entry;
 	struct list_head subsystems;
 
-	/* Always valid for as long as @h is: a host holds a reference on
-	 * its ctx (see __libnvme_global_ctx_ref()/_unref() in lib.c), so
-	 * ctx can't be freed out from under a still-referenced host. Use
-	 * libnvme_host_get_global_ctx() to check @attached instead of
-	 * reading this directly.
+	/*
+	 * A host holds a reference on its ctx, so this stays valid even
+	 * after libnvme_free_global_ctx(). Not NULL for a detached host:
+	 * check @attached for that.
 	 */
 	struct libnvme_global_ctx *ctx;
 	bool attached;			// !access:read=none
@@ -467,26 +466,18 @@ struct libnvme_fabric_options { // !generate-accessors
 };
 
 struct libnvme_global_ctx { // !generate-accessors:read=none,write=none,prefix=libnvme !generate-python:alias=GlobalCtx
-	/* The caller's own hold from libnvme_create_global_ctx(), plus one
-	 * per host still referencing this ctx (see struct libnvme_host
-	 * above). Actual teardown is deferred to the last __unref() of
-	 * either kind, in __libnvme_global_ctx_unref().
-	 */
+	/* One for libnvme_create_global_ctx(), plus one for each host. */
 	atomic_int refcount;
 
-	/* Serializes ctx->hosts lookup/iteration against create/detach,
-	 * and adding subsystems and adding or unlinking controllers below
-	 * a host. Walking those lower lists is not covered.
-	 * Recursive, so a function that already holds it (or a caller
-	 * using libnvme_topology_lock() around a lookup+ref) can call
-	 * into another locking function without deadlocking itself.
+	/*
+	 * Protects the host list, and adding subsystems and adding or
+	 * unlinking controllers below a host. Walking those lower lists is
+	 * not covered. Recursive, because the functions that take it call
+	 * each other.
 	 */
 	pthread_mutex_t topology_lock;
-	/* Set under topology_lock by libnvme_free_global_ctx(), so a
-	 * concurrent libnvme_create_host() can reject new hosts instead
-	 * of racing the teardown.
-	 */
-	bool destroying;
+	bool destroying;	/* no new hosts, the ctx is being freed */
+
 	/*
 	 * Orchestrator identity. Tri-state: NULL means --owner was never
 	 * given, "" means an explicit disown, and a name means a claim.
@@ -533,15 +524,10 @@ static inline void libnvme_topology_unlock(struct libnvme_global_ctx *ctx)
 	pthread_mutex_unlock(&ctx->topology_lock);
 }
 
-/* RAII-style guard for ctx->topology_lock: libnvme_topology_guard(ctx)
- * locks @ctx and declares a variable that unlocks it on every exit
- * from the enclosing scope (return, break, goto), so an error path
- * can't forget to undo the lock.
- *
- * Don't let the guard's scope outlive a call that may be the last
- * unref of @ctx (e.g. libnvme_host_unref()): that can destroy
- * topology_lock while this guard still expects to unlock it. Close
- * the scope first, then make that call.
+/*
+ * libnvme_topology_guard(ctx) holds the lock until the end of the enclosing
+ * scope. End that scope before a call that may drop the last reference on
+ * @ctx, e.g. libnvme_host_unref(): it destroys the lock.
  */
 struct libnvme_topology_guard {
 	struct libnvme_global_ctx *ctx;

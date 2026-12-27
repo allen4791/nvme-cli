@@ -142,12 +142,6 @@ __shr_public int libnvme_set_test_sysfs_dir(struct libnvme_global_ctx *ctx,
 	return 0;
 }
 
-/* Runs the real teardown once the last reference -- the caller's own,
- * from libnvme_create_global_ctx(), or one held by a still-live host
- * (see struct libnvme_host in private.h) -- is given up. So a host
- * that outlives libnvme_free_global_ctx() keeps its ctx's memory
- * valid until that host is itself freed.
- */
 void __libnvme_global_ctx_unref(struct libnvme_global_ctx *ctx)
 {
 #ifdef CONFIG_MI
@@ -186,12 +180,8 @@ __shr_public void libnvme_free_global_ctx(struct libnvme_global_ctx *ctx)
 		ctx->destroying = true;
 		libnvme_for_each_host_safe(ctx, h, _h)
 			libnvme_free_host(h);
-
-		/* The guard's unlock must happen before the unref below:
-		 * this may be the last reference, which destroys
-		 * topology_lock.
-		 */
 	}
+	/* May free @ctx, so the lock must be released by now. */
 	__libnvme_global_ctx_unref(ctx);
 }
 

@@ -929,8 +929,11 @@ void libnvme_host_unref_at(struct libnvme_host *h, const char *file, int line);
  * libnvme_host_ref() - Take a reference on a host
  * @h:	struct libnvme_host object
  *
- * Pair with libnvme_host_unref(). LIBNVME_REF_DEBUG logs each call's
- * file:line to stderr, independent of libnvme_set_logging_level().
+ * Pair with libnvme_host_unref().
+ *
+ * If the environment variable LIBNVME_REF_DEBUG is set, and not to "0",
+ * every ref and unref is logged to stderr with its file and line. The
+ * variable is read once, at the first ref or unref of the process.
  */
 #define libnvme_host_ref(h) libnvme_host_ref_at(h, __FILE__, __LINE__)
 
@@ -938,10 +941,8 @@ void libnvme_host_unref_at(struct libnvme_host *h, const char *file, int line);
  * libnvme_host_unref() - Release a reference on a host
  * @h:	struct libnvme_host object
  *
- * Frees @h once the count reaches zero. Must match every
- * libnvme_host_ref(). libnvme_get_host() does not itself take a
- * reference: the pointer it returns is borrowed from the tree's own
- * reference, valid for as long as @h stays in the tree.
+ * Frees @h once the count reaches zero. Only for a reference taken with
+ * libnvme_host_ref(): the host from libnvme_get_host() is borrowed.
  */
 #define libnvme_host_unref(h) libnvme_host_unref_at(h, __FILE__, __LINE__)
 

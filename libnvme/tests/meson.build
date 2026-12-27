@@ -161,7 +161,6 @@ tree = executable(
     ],
 )
 
-# LIBNVME_REF_DEBUG is read once per process, so each setting needs its own run.
 test(
     'libnvme - tree',
     tree,
