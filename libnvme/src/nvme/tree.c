@@ -419,6 +419,8 @@ __shr_public int libnvme_get_subsystem(struct libnvme_global_ctx *ctx,
 	struct libnvme_subsystem *s;
 	int err;
 
+	libnvme_topology_guard(h->ctx);
+
 	s = libnvme_lookup_subsystem(h, name, subsysnqn);
 	if (s)
 		goto found;
@@ -1331,6 +1333,12 @@ void libnvme_deconfigure_ctrl(struct libnvme_ctrl *c)
 
 __shr_public void libnvme_unlink_ctrl(struct libnvme_ctrl *c)
 {
+	/* Not in the tree, so there is no list to protect. */
+	if (!c->s)
+		return;
+
+	libnvme_topology_guard(c->s->h->ctx);
+
 	list_del_init(&c->entry);
 	c->s = NULL;
 }

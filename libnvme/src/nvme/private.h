@@ -474,7 +474,9 @@ struct libnvme_global_ctx { // !generate-accessors:read=none,write=none,prefix=l
 	 */
 	atomic_int refcount;
 
-	/* Serializes ctx->hosts lookup/iteration against create/detach.
+	/* Serializes ctx->hosts lookup/iteration against create/detach,
+	 * and adding subsystems and adding or unlinking controllers below
+	 * a host. Walking those lower lists is not covered.
 	 * Recursive, so a function that already holds it (or a caller
 	 * using libnvme_topology_lock() around a lookup+ref) can call
 	 * into another locking function without deadlocking itself.

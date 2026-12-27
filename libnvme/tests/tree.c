@@ -884,6 +884,78 @@ static bool test_lookup_ref_races_with_free(void)
 	return pass;
 }
 
+#define ADD_THREAD_COUNT 2
+#define ADD_ITERATIONS   2000
+
+struct add_subsys_args {
+	struct libnvme_global_ctx *ctx;
+	struct libnvme_host *h;
+	int id;
+};
+
+static void *add_subsystems_thread(void *arg)
+{
+	struct add_subsys_args *a = arg;
+	int i;
+
+	for (i = 0; i < ADD_ITERATIONS; i++) {
+		struct libnvme_subsystem *s;
+		char nqn[64];
+
+		snprintf(nqn, sizeof(nqn), "nqn.test:%d.%d", a->id, i);
+		shr_assert(!libnvme_get_subsystem(a->ctx, a->h, NULL, nqn, &s));
+	}
+
+	return NULL;
+}
+
+/**
+ * test_get_subsystem_is_thread_safe - subsystems added to one host by
+ * several threads must all end up in its list.
+ */
+static bool test_get_subsystem_is_thread_safe(void)
+{
+	struct add_subsys_args args[ADD_THREAD_COUNT];
+	pthread_t threads[ADD_THREAD_COUNT];
+	int i, count = 0, want = ADD_THREAD_COUNT * ADD_ITERATIONS;
+	struct libnvme_global_ctx *ctx;
+	struct libnvme_subsystem *s;
+	struct libnvme_host *h;
+	bool pass = true;
+
+	printf("test_get_subsystem_is_thread_safe:\n");
+
+	ctx = libnvme_create_global_ctx();
+	shr_assert(ctx);
+
+	libnvme_set_logging_file(ctx, stdout);
+	libnvme_set_logging_level(ctx, LIBNVME_LOG_ERR, false, false);
+
+	shr_assert(!libnvme_get_host(ctx, HOSTNQN_1, HOSTID_1, &h));
+
+	for (i = 0; i < ADD_THREAD_COUNT; i++) {
+		args[i] = (struct add_subsys_args){
+			.ctx = ctx, .h = h, .id = i };
+		shr_assert(!pthread_create(&threads[i], NULL,
+				add_subsystems_thread, &args[i]));
+	}
+	for (i = 0; i < ADD_THREAD_COUNT; i++)
+		shr_assert(!pthread_join(threads[i], NULL));
+
+	libnvme_for_each_subsystem(h, s)
+		count++;
+
+	if (count != want) {
+		printf(" - %d subsystems, want %d [FAIL]\n", count, want);
+		pass = false;
+	} else {
+		printf(" - all %d subsystems found [PASS]\n", want);
+	}
+
+	libnvme_free_global_ctx(ctx);
+	return pass;
+}
+
 int main(int argc, char *argv[])
 {
 	bool pass = true;
@@ -911,6 +983,7 @@ int main(int argc, char *argv[])
 	pass &= test_host_ref_debug_log_disabled_by_default();
 	pass &= test_host_ref_unref_is_thread_safe();
 	pass &= test_lookup_ref_races_with_free();
+	pass &= test_get_subsystem_is_thread_safe();
 
 	fflush(stdout);
 	exit(pass ? EXIT_SUCCESS : EXIT_FAILURE);
